@@ -5,8 +5,8 @@ authors:
   - family-names: Grier
     given-names: Kevin B.
     affiliation: Texas Tech University
-version: 2.5.1
-date-released: 2026-07-18
+version: 2.6.0
+date-released: 2026-08-12
 license: MIT
 preferred-citation:
   type: unpublished
@@ -15,4 +15,4 @@ preferred-citation:
     - family-names: Grier
       given-names: Kevin B.
   year: 2026
-  notes: "Working paper, Texas Tech University. [SSRN-URL]"
+  notes: "Working paper, Texas Tech University. https://papers.ssrn.com/sol3/papers.cfm?abstract_id=7149398"

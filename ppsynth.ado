@@ -1,3 +1,32 @@
+*! version 2.6.0 build 14aug2026-final  (realized weight pooling headline; mass profile
+*! becomes the -massprofile- option)
+*! The default display now leads with two lines: the realized weight pooling
+*! of the final estimator (percent reduction in weight dispersion relative to
+*! separate fitting) and the middle 50% of predictive mass on the pooling
+*! scale. The lambda-grid mass table moved behind the new -massprofile-
+*! option, which also prints per-expert pooling percentages and a note that
+*! the pooling delivered by a given lambda is panel-specific. New returns:
+*! r(realized_pooling), r(pooling_q25), r(pooling_q75), r(pooling_grid).
+*! Estimator unchanged; reporting only. Requires ppsynth_core/_fast 2.6.0
+*! for the new quantities; older cores display the pre-2.6.0 fallback line.
+*! version 2.5.3  01aug2026  (support check surfaced; solver settings unified)
+*! Two changes, both originating in ppsynth_core.py:
+*! (1) NEW donor-support caution. For each outcome the engine counts the
+*!     pre-treatment periods in which the treated unit's value falls outside
+*!     the donor min-max range for that period. Nonnegative weights summing
+*!     to one cannot reach outside that range, so those periods cannot be
+*!     matched in levels by any admissible weights. The caution names the
+*!     offending outcome(s) with counts and shares, fires on ANY violation,
+*!     is report-only, and is returned in r(support_warning). Displayed
+*!     before the fittability caution, since it is a statement about the data
+*!     rather than about a tuning choice.
+*! (2) The reference engine's solver settings now match the numba engine's,
+*!     so the two return bit-identical results (verified 0.00e+00 on the
+*!     paper's applications, per-expert and end to end). No front-end change
+*!     is required by this and no reported number moves; recorded here
+*!     because r(engine_note) no longer implies any numerical difference.
+*! Backward compatible in both directions: an older core returns no
+*! support_warning key and nothing is displayed.
 *! version 2.5.1  18jul2026  (CERTIFIED IZ Windows Task 6: numbers identical,
 *! saving() perfect, gph files reopen; warning-timing finding resolved as
 *! platform event-loop limit, mitigated via displayflush + help
@@ -75,7 +104,7 @@ program define ppsynth, rclass
     syntax varlist(numeric min=1) [if] [in], ///
         TRUnit(real) TRPeriod(real) ID(varname numeric) Time(varname numeric) ///
         [ METHod(string) LAMbda(string) HOLDout(integer 0) INFerence ///
-          CONVention(string) FIG LIKEsynth EFFects SAVing(string) ]
+          CONVention(string) FIG LIKEsynth EFFects SAVing(string) MASSprofile ]
 
     if "`method'" == "" local method "aggregate"
     if `"`saving'"' != "" & "`fig'" == "" local fig "fig"
@@ -177,9 +206,8 @@ program define ppsynth, rclass
     display as text ""
     display as text "Partial-pooling synthetic control (`K' outcomes, method = `method')"
     display as text "{hline 64}"
-    display as text "  effective lambda = " as result %9.4g r(lambda) ///
-        as text "   pre: " as result r(T0) as text "  post: " as result r(T1) ///
-        as text "  donors: " as result r(N0)
+    display as text "  pre: " as result r(T0) as text "   post: " as result r(T1) ///
+        as text "   donors: " as result r(N0)
     display as text "{hline 64}"
     if `doinf' {
         tempname pv
@@ -187,10 +215,10 @@ program define ppsynth, rclass
         * pjmax/pjmean resolved in the channel block above (matrix > macro
         * > r(); field bug 2026-07-07: early r() scalars and, in run 2,
         * apparently the macro channel failed to deliver these two values)
-        display as text %~22s "outcome" %11s "ATT" %13s "pre-RMSPE" %12s "placebo p"
+        display as text %~14s "outcome" %28s "mean post-treatment effect" %13s "pre-RMSPE" %12s "placebo p"
         forvalues k = 1/`K' {
             local v : word `k' of `varlist'
-            display as text %~22s "`v'" as result %11.4g `tau'[1,`k'] ///
+            display as text %~14s "`v'" as result %28.4g `tau'[1,`k'] ///
                 %13.4g `pre'[1,`k'] %12.3f `pv'[1,`k']
         }
         display as text "{hline 64}"
@@ -198,13 +226,13 @@ program define ppsynth, rclass
             as text "    joint p (max stat) = " as result %6.3f `pjmax'
     }
     else {
-        display as text %~22s "outcome" %11s "ATT" %13s "pre-RMSPE"
+        display as text %~14s "outcome" %28s "mean post-treatment effect" %13s "pre-RMSPE"
         forvalues k = 1/`K' {
             local v : word `k' of `varlist'
-            display as text %~22s "`v'" as result %11.4g `tau'[1,`k'] %13.4g `pre'[1,`k']
+            display as text %~14s "`v'" as result %28.4g `tau'[1,`k'] %13.4g `pre'[1,`k']
         }
         display as text "{hline 64}"
-        display as text "  (add option -inference- for placebo p-values, -effects- for per-period tables)"
+
     }
     if "`method'" == "aggregate" {
         * stage the mass + grid HERE: the return-block tempnames (line ~173)
@@ -218,46 +246,57 @@ program define ppsynth, rclass
         local am_ok = _rc == 0
         capture confirm matrix `LGd'
         if `am_ok' & _rc == 0 {
-            * mass profile in the stock output (RA friction log, entry 2)
-            local M = colsof(`AMd')
-            local labrow ""
-            local massrow ""
-            local mmax = 0
-            local mmin = 1
-            forvalues j = 1/`M' {
-                local lj = `LGd'[1,`j']
-                * the pooled corner is encoded as a large sentinel (1e6+);
-                * label anything that big as inf
-                if `lj' >= 1e5 | missing(`lj') local ltxt "inf"
-                else local ltxt : display %6.3g `lj'
-                local ltxt = trim("`ltxt'")
-                local cell : display %6s "`ltxt'"
-                local labrow `"`labrow' `cell'"'
-                local mj : display %6.3f `AMd'[1,`j']
-                local cell : display %6s trim("`mj'")
-                local massrow `"`massrow' `cell'"'
-                if `AMd'[1,`j'] > `mmax' local mmax = `AMd'[1,`j']
-                if `AMd'[1,`j'] < `mmin' local mmin = `AMd'[1,`j']
+            * 2.6.0 display: pooling headline by default; the mass-profile
+            * table moved behind the -massprofile- option. The lambda grid
+            * stays the estimator's coordinate system; realized pooling is
+            * the reporting layer (percent reduction in weight dispersion
+            * relative to separate fitting).
+            if "`pooling_degenerate'" == "1" {
+                display as text "  weights already common at lambda = 0; pooling scale undefined."
+                display as text "{hline 64}"
             }
-            display as text "  aggregation mass over the lambda grid (r(agg_mass)):"
-            display as text "    lambda" as result "`labrow'"
-            display as text "    mass  " as result "`massrow'"
-            * reading cue
-            local msep  = `AMd'[1,1] + `AMd'[1,2]
-            local mpool = `AMd'[1,`M'] + `AMd'[1,`=`M'-1']
-            if (`mmax' - `mmin') < 0.05 {
-                display as text "    profile is flat: the data cannot distinguish pooling strengths."
+            else if "`realized_pooling'" != "" {
+                display as text "  Realized weight pooling: " as result "`realized_pooling'%"
+                if "`pooling_q25'" != "" {
+                    display as text "  Middle 50% of predictive mass: " ///
+                        as result "`pooling_q25'% to `pooling_q75'%" as text " pooling"
+                }
+                display as text "{hline 64}"
             }
-            else if `mpool' > 0.4 {
-                display as text "    mass leans toward the pooled corner: outcomes share donor structure."
+            local hints ""
+            if "`inference'" == "" local hints "-inference- for placebo p-values"
+            if "`massprofile'" == "" {
+                if "`hints'" != "" local hints "`hints', "
+                local hints "`hints'-massprofile- for the lambda grid"
             }
-            else if `msep' > 0.4 {
-                display as text "    mass leans toward the separate corner: little shared donor structure."
+            if "`hints'" != "" display as text "  (add `hints')"
+            if "`massprofile'" != "" & "`pooling_degenerate'" != "1" {
+                local M = colsof(`AMd')
+                local labrow ""
+                local poolrow ""
+                local massrow ""
+                forvalues j = 1/`M' {
+                    local lj = `LGd'[1,`j']
+                    if `lj' >= 1e5 | missing(`lj') local ltxt "inf"
+                    else local ltxt : display %5.3g `lj'
+                    local ltxt = trim("`ltxt'")
+                    local cell : display %6s "`ltxt'"
+                    local labrow `"`labrow'`cell'"'
+                    local pj : word `j' of `pooling_grid'
+                    local ptxt : display %5.0f `pj'
+                    local cell : display %6s trim("`ptxt'")
+                    local poolrow `"`poolrow'`cell'"'
+                    local mj : display %5.1f 100*`AMd'[1,`j']
+                    local cell : display %6s trim("`mj'")
+                    local massrow `"`massrow'`cell'"'
+                }
+                display as text ""
+                display as text "  Aggregation mass profile:"
+                display as text %10s "lambda" as result `"`labrow'"'
+                display as text %10s "pool %" as result `"`poolrow'"'
+                display as text %10s "mass %" as result `"`massrow'"'
+                display as text "    Note: pooling per lambda is panel-specific; see help ppsynth."
             }
-            else {
-                display as text "    interior profile: outcomes are correlated but not identical."
-            }
-            display as text "  option -fig- plots the profile."
         }
         else {
             display as text "  lambda-grid mass in r(agg_mass); option -fig- plots it."
@@ -311,12 +350,13 @@ program define ppsynth, rclass
                         }
                         display as result `"`line'"'
                     }
-                    display as text "  note: per-period ranks describe where in time the anomaly"
-                    display as text "  lives; they are not corrected for multiplicity across periods."
-                    display as text "  Significance claims belong to the joint and full-window tests."
                 }
             }
         }
+    }
+    if "`support_warning'" != "" {
+        display as text ""
+        display as error "  `support_warning'"
     }
     if "`cv_warning'" != "" {
         display as text ""
@@ -484,6 +524,15 @@ program define ppsynth, rclass
     return local  method "`method'"
     return local  outcomes "`varlist'"
     return local  cv_warning "`cv_warning'"
+    return local  support_warning "`support_warning'"
+    if "`realized_pooling'" != "" {
+        return scalar realized_pooling = `realized_pooling'
+    }
+    if "`pooling_q25'" != "" {
+        return scalar pooling_q25 = `pooling_q25'
+        return scalar pooling_q75 = `pooling_q75'
+    }
+    return local  pooling_grid "`pooling_grid'"
     return local  engine_note "`engine_note'"
     return local  cmd "ppsynth"
 end
@@ -783,5 +832,18 @@ def _ppsynth_run(idvar, timevar, outcomes, trunit, trperiod, method, lamstr,
         Macro.setLocal("pjmean", "")
     Macro.setLocal("figkind", figkind)
     Macro.setLocal("cv_warning", res.get("cv_warning") or "")
+    # support caution: absent from cores older than 2.5.2, hence the get()
+    Macro.setLocal("support_warning", res.get("support_warning") or "")
+    # realized pooling (2.6.0); absent from older cores, hence the get()s
+    _rp = res.get("realized_pooling")
+    Macro.setLocal("realized_pooling", "" if _rp is None else "%.1f" % _rp)
+    _q25 = res.get("pooling_q25"); _q75 = res.get("pooling_q75")
+    Macro.setLocal("pooling_q25", "" if _q25 is None else "%.0f" % _q25)
+    Macro.setLocal("pooling_q75", "" if _q75 is None else "%.0f" % _q75)
+    _pg = res.get("pooling_grid")
+    Macro.setLocal("pooling_grid",
+                   "" if _pg is None else " ".join("%.1f" % x for x in _pg))
+    Macro.setLocal("pooling_degenerate",
+                   "1" if res.get("pooling_degenerate") else "0")
     Macro.setLocal("engine_note", engine_note)
 end

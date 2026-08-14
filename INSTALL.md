@@ -94,7 +94,7 @@ Setup detects this and says so. The fix is one checkbox: quit Stata,
 Applications, right-click Stata, Get Info, uncheck Open using Rosetta,
 relaunch. Everything in Stata gets faster, not just ppsynth.
 
-**Intel Macs.** numba stopped shipping Intel-Mac wheels after 0.62.1.
+**Intel Macs.** numba stopped providing Intel-Mac wheels after 0.62.1.
 `ppsynth_setup` detects the chip and pins that version automatically. If
 even the pinned install fails, setup completes anyway and ppsynth runs on
 the pure-numpy reference engine, which produces identical results, just
@@ -122,7 +122,7 @@ prints these steps).
 The same estimator runs natively in Python -- `import ppsynth_fast` for the
 numba engine the Stata command uses (recommended for placebo suites), or
 `import ppsynth_core` for the pure-NumPy reference -- and in R via
-reticulate. The two engines agree to within 3e-5 on fitted aggregation mass
-and 1e-5 on estimated effects (the engines take different but individually
-converged optimization paths), and the Stata wrapper calls this identical
-code, so results agree across platforms to those same tolerances.
+reticulate. The two engines run one shared block of solver settings and
+return identical results, agreeing bit for bit on the fitted weights, the
+aggregation mass, and the estimated effects, and the Stata wrapper calls that
+same code.

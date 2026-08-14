@@ -2,7 +2,7 @@
 
 Stata and Python implementations of the estimator in Grier (2026),
 "Correlated Weights: Partial Pooling for Synthetic Control with Multiple
-Outcomes" (working paper: [SSRN-URL]; PDF: `correlated_weights_wp.pdf`
+Outcomes" (working paper: https://papers.ssrn.com/sol3/papers.cfm?abstract_id=7149398; PDF: `correlated_weights_wp.pdf`
 in this repository).
 
 A study that applies the synthetic control method to several outcomes
@@ -18,7 +18,7 @@ and whole-pipeline placebo p-values.
 ## Install (Stata)
 
 1. Download this repository (green Code button, Download ZIP) and unzip.
-   Everything ships in one flat folder, which is exactly what Stata
+   Everything lives in one flat folder, which is exactly what Stata
    wants; keep it that way.
 2. In Stata, `cd` into that folder (or put it on your adopath).
 3. Run once:  `ppsynth_setup`
@@ -33,9 +33,9 @@ instructions when it cannot repair automatically.
 
 ## Install (Python only)
 
-`ppsynth_core.py` (reference, pure NumPy) and
-`ppsynth_fast.py` (numba, ~30x faster, identical results to
-3e-5 on fitted mass) are importable directly:
+`ppsynth_core.py` (pure NumPy) and `ppsynth_fast.py` (numba, substantially
+faster and the one the Stata command uses) are importable directly. The two
+run one shared block of solver settings and return identical results:
 
 ```python
 from ppsynth_core import fit_ppsynth
@@ -68,9 +68,22 @@ Troubleshooting.
 
 ## Versions
 
-- ppsynth 2.5.1 (2026-07-18): current. Stata front end + numba engine
-  with pure-NumPy fallback, exact corner solutions, aggregation
-  default, whole-pipeline placebo inference, fittability guardrail.
+- ppsynth 2.6.0 (2026-08-12): current. The default display now leads with
+  realized weight pooling (percent reduction in weight dispersion relative
+  to separate fitting) and the middle 50% of predictive mass on the pooling
+  scale. The lambda-grid mass table moved behind the new `massprofile`
+  option, with per-expert pooling percentages and a note that the pooling
+  delivered by a given lambda is panel-specific. New returns:
+  `r(realized_pooling)`, `r(pooling_q25)`, `r(pooling_q75)`,
+  `r(pooling_grid)`. Reporting only; the estimator is unchanged.
+- ppsynth 2.5.3 (2026-08-01): Adds the donor-support check, which
+  flags any pre-treatment period in which the treated unit falls outside the
+  donor range (report-only, on by default, returned in `r(support_warning)`).
+  The pure-NumPy engine's solver settings now match the numba engine's, so
+  the two return bit-identical results.
+- ppsynth 2.5.1 (2026-07-18): Stata front end + numba engine with pure-NumPy
+  fallback, exact corner solutions, aggregation default, whole-pipeline
+  placebo inference, fittability guardrail.
 - Version history and design rationale: Appendix B of the paper.
 
 ## Citing

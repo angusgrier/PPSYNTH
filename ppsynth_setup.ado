@@ -1,3 +1,7 @@
+*! version 1.5.1  01aug2026 (runs the donor-support self-test of ppsynth_core
+*! 2.5.2+ after the guardrail test. Absent on older cores, which do not define
+*! the routine, and absence is not treated as failure, so setup still passes
+*! with them; a routine that exists and fails stops setup as the others do.)
 *! version 1.5.0  18jul2026 (adds closing freeze advisory, IZ Task-6 finding; was 1.4.0-w  13jul2026  (wording only: the install prompt is now
 *! OS-aware ahead of the first Windows field test (IZ desktop). No logic.
 *! version 1.4.0  12jul2026  (PROMOTED after the KG gauntlet: CLT gate, empty
@@ -364,6 +368,18 @@ program define ppsynth_setup, rclass
         display as error "FAIL  reference guardrail self-test errored. Please report this"
         display as error "      output to the authors (kevin.grier@ttu.edu)."
         exit 9
+    }
+    * Donor-support self-test, added in 2.5.3. Cores older than 2.5.2 do not
+    * define this routine, so its absence is not an error and setup still
+    * passes with them; a routine that exists and fails is a hard failure.
+    capture python: assert "_ppsynth_selftest_support" in dir()
+    if _rc == 0 {
+        capture noisily python: _ppsynth_selftest_support()
+        if _rc {
+            display as error "FAIL  support-check self-test errored. Please report this"
+            display as error "      output to the authors (kevin.grier@ttu.edu)."
+            exit 9
+        }
     }
     display as result "ok    reference self-test passed (fit reproduced reference values)"
 

@@ -12,15 +12,15 @@
 {cmd:ppsynth} {varlist} {ifin}{cmd:,} {opt tru:nit(#)} {opt trp:eriod(#)}
 {opt id(varname)} {opt t:ime(varname)}
 [{opt meth:od(aggregate|cv)} {opt lam:bda(#|inf)} {opt hold:out(#)}
-{opt inf:erence} {opt conv:ention(phipson_smyth|strict)} {opt fig} {opt like:synth} {opt eff:ects} {opt sav:ing(stub)}]
+{opt inf:erence} {opt conv:ention(phipson_smyth|strict)} {opt massp:rofile} {opt fig} {opt like:synth} {opt eff:ects} {opt sav:ing(stub)}]
 
 {p 4 6 2}{varlist} contains two or more outcome variables (K >= 2) in a long
 panel. Requires Stata 16+ with Python (numpy, scipy, and numba installed) and
 {cmd:ppsynth_fast.py}, {cmd:fast_core.py}, and {cmd:ppsynth_core.py} on the
 adopath (same folder as the ado-file is fine). {cmd:ppsynth} runs on the
 numba-compiled engine by default; if numba is unavailable it falls back
-automatically to a pure-Python reference engine, which is substantially
-slower, especially with {opt inference}. Run {help ppsynth_setup} once to
+automatically to a pure-Python reference engine, which returns identical
+results and is substantially slower, especially with {opt inference}. Run {help ppsynth_setup} once to
 check the environment, install missing packages, and warm numba's JIT cache.
 
 {title:Description}
@@ -41,11 +41,14 @@ Two tuning methods, selected by {opt method()}:
 {phang2}{cmd:method(aggregate)} (the default) -- exponentially weighted
 average over the lambda-grid "experts," each scored by leave-one-out
 prediction on the pre-period. The reported weights are the mass-weighted
-mixture of expert weights, a convex combination and hence itself on the
+average of expert weights, a convex combination and hence itself on the
 simplex. This is the paper's primary/recommended estimator; it carries a
 pathwise regret guarantee relative to every expert on the grid, including
-both corners. The mass distribution over the grid ({cmd:r(agg_mass)}) is
-itself informative -- read it as the pooling verdict.{p_end}
+both corners. The aggregation mass over the grid, available with
+{opt massprofile}, reports relative leave-one-out predictive support across
+penalty strengths. The default display instead reports the final
+estimator's realized weight pooling and the middle 50% of predictive mass
+on the realized-pooling scale.{p_end}
 
 {phang2}{cmd:method(cv)} -- leave-future-out cross-validation selects a
 single lambda from the grid (holdout periods specified by {opt holdout()},
@@ -60,11 +63,23 @@ example).{p_end}
 {cmd:inf} for the common-weights corner).
 
 {pstd}
+Donor-support check: for each outcome, {cmd:ppsynth} counts the pre-treatment
+periods in which the treated unit's value falls outside the range spanned by
+the donors in that period. Because the weights are nonnegative and sum to one,
+the synthetic control cannot reach outside that range, so those periods cannot
+be matched in levels by any admissible weights. The check runs on every fit,
+uses the raw pre-treatment data and no fitted object, and fires on any
+violation at all. It is report-only and never alters the estimator: when it
+fires, a caution naming the outcome(s) with counts and shares is displayed and
+returned in {cmd:r(support_warning)} (empty string if not triggered). Treat it
+as a prompt to inspect the data and the donor pool, not as an error.
+
+{pstd}
 Fittability guardrail: if any outcome's pre-period fit is poor enough that its
 pre-RMSPE exceeds 0.9 times its own pre-period standard deviation, that outcome
-is essentially unfittable from this donor pool. Such an outcome can dominate
-CV's lambda selection, while the default aggregation estimator is largely
-unaffected (its expert weighting already discounts a high-loss outcome). When
+is essentially unfittable from this donor pool. Such an outcome can distort
+tuning, especially under CV. The default aggregation estimator was much
+less affected in the paper's Bolivia example, but this is not guaranteed. When
 this fires under {opt method(cv)}, a caution is displayed naming the
 outcome(s) responsible and is also returned in {cmd:r(cv_warning)} (empty
 string if not triggered, including whenever {opt method(aggregate)} is used).
@@ -83,6 +98,13 @@ p-values use the mean and max of the ratios studentized over all N0+1 units
 {phang2}{cmd:convention(strict)} -- p = (the count of placebo ratios strictly above the treated ratio) / (N0+1), the synth-style strict-exceedance count. Can be exactly zero and is anti-conservative; provided for comparability with legacy synth output, not recommended as the primary reported number.{p_end}
 
 {title:Options}
+
+{phang}
+{opt massprofile} prints the aggregation mass profile: the lambda grid, each
+expert's realized pooling percentage, and its aggregation mass, with a note
+on the panel-specificity of the lambda-to-pooling translation. Before 2.6.0
+this table was part of the default display.
+
 
 {phang}{opt trunit(#)} value of {it:id} identifying the treated unit (required).
 
@@ -120,7 +142,7 @@ it runs; typical times are one to five minutes on 20-donor panels.
 {phang}{opt fig} draw native Stata graphs from the fit, each created with
 {cmd:name(}...{cmd:, replace)} so re-running is idempotent:
 {cmd:ppsynth_mass} (bar chart of EWA mass over the lambda grid under
-{cmd:method(aggregate)}; the pooling verdict at a glance) or
+{cmd:method(aggregate)}) or
 {cmd:ppsynth_cv} (leave-future-out loss over the grid, drawn instead under
 {cmd:method(cv)}); {cmd:ppsynth_paths} (treated vs. synthetic paths, one
 panel per outcome, vertical line at the first treated period); and
@@ -159,33 +181,50 @@ it contains spaces. Saved graphs survive an accidental close of the graph
 viewer and slot directly into one-click replication scripts, where the
 files rather than the session's graph memory are the record.
 
+{title:Reading the output}
+
+{pstd}
+The effect column reports the {it:mean post-treatment effect}: the average
+of the treated-minus-synthetic gap over the post-treatment periods, on the
+outcome's original scale. The per-period path is available with the
+{opt effects} option and in {cmd:r(att)}.
+
+{pstd}
+The default display leads with two lines. {it:Realized weight pooling} is
+what the final estimator did to the weights: the percent reduction in weight
+dispersion relative to separate fitting,
+100 (1 - sqrt{V(Gamma-hat)/V(Gamma-hat(0))}). {it:Middle 50% of predictive
+mass} is the range of pooling strengths over which the central half of the
+aggregation mass lies, computed on the grid atoms with a first-crossing
+convention and no interpolation. The two summaries need not coincide: the first is
+calculated from the final averaged weight vectors, while the second
+summarizes the candidate experts receiving predictive mass.
+
+{pstd}
+The pooling delivered by a given lambda is panel-specific. Lambda enters the
+objective only relative to how firmly the pre-treatment fit pins down each
+outcome's donor weights, so the same lambda can deliver very different
+amounts of pooling in different panels. Lambda therefore remains the
+estimator's internal coordinate, and results are reported on the pooling
+scale. The {opt massprofile} option prints the full translation for the
+panel at hand: the lambda grid, each expert's realized pooling percent, and
+its share of aggregation mass in percent, headed by the mass-weighted median
+lambda (the grid value at which cumulative aggregation mass reaches one
+half; also in {cmd:r(lambda)}).
+
 {title:Reading the mass profile}
 
-{pstd}Under {cmd:method(aggregate)} the output prints the aggregation mass
-over the lambda grid (also in {cmd:r(agg_mass)}). The grid runs from
-lambda = 0 (fully separate fits, one weight vector per outcome) to
-lambda = infinity (one common weight vector for all outcomes). Where the
-mass sits is the data's verdict on how much the outcomes share donor
-structure. Four shapes cover practice:{p_end}
-
-{phang2}Mass piled near lambda = 0: the outcomes share little donor
-structure; separate fits are appropriate and pooling would help little.{p_end}
-
-{phang2}Mass ramping toward the infinity corner: the outcomes share donor
-structure; common weights are appropriate and are what the mixture is
-mostly using.{p_end}
-
-{phang2}An interior hump with the corners near zero: the outcomes are
-correlated but not identical; partial pooling is doing real work that
-neither corner could.{p_end}
-
-{phang2}A flat profile: the data cannot distinguish pooling strengths, and
-accordingly the results barely depend on the choice. This is a finding,
-not a failure.{p_end}
-
-{pstd}The printed cue line applies these rules automatically. The profile
-is a diagnostic of the estimation sample, not a test statistic; inference
-comes from {opt inference}.{p_end}
+{pstd}The {opt massprofile} option reports the aggregation weights over
+the fixed lambda grid (also in {cmd:r(agg_mass)}). These weights measure
+relative leave-one-out predictive support for the candidate penalty
+strengths. A concentrated profile indicates that a narrow part of the
+penalty path predicts best; a diffuse profile indicates that several
+penalty strengths predict similarly. Because the mapping from lambda to
+realized pooling is panel-specific, profile location should not itself be
+interpreted as an amount of pooling. Use realized weight pooling and the
+middle-50% range in the default output for that purpose. The profile is a
+diagnostic of the estimation sample, not a test statistic; inference comes
+from {opt inference}.{p_end}
 
 {pstd}NOTE on retrieving results later: like all r-class results,
 {cmd:r(agg_mass)} and friends are cleared by most subsequent commands
@@ -246,14 +285,19 @@ the multiplicity note under Options.{p_end}
 
 {pstd}{ul:Locals}{p_end}
 {phang}{cmd:r(method)} method used; {cmd:r(outcomes)} the outcome varlist;
-{cmd:r(cv_warning)} fittability-guardrail caution text (empty string if not
-triggered); {cmd:r(engine_note)} non-empty only if numba was unavailable and
+{cmd:r(realized_pooling)} realized weight pooling of the final estimator, in
+percent; {cmd:r(pooling_q25)} and {cmd:r(pooling_q75)} the middle 50% of
+predictive mass on the pooling scale; {cmd:r(pooling_grid)} per-expert
+pooling percentages as a space-separated string aligned with
+{cmd:r(lam_grid)}; {cmd:r(cv_warning)} fittability-guardrail caution text (empty string if not
+triggered); {cmd:r(support_warning)} donor-support caution text (empty string
+if not triggered); {cmd:r(engine_note)} non-empty only if numba was unavailable and
 {cmd:ppsynth} fell back to the slower reference engine; {cmd:r(cmd)} always
 "ppsynth".{p_end}
 
 {title:Examples}
 
-{pstd}The German reunification application of the paper (data ships with
+{pstd}The German reunification application of the paper (data included with
 the package as {cmd:germany_panel.dta}; five outcomes, treated unit 8,
 first treated year 1990):{p_end}
 

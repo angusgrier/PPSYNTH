@@ -1,6 +1,13 @@
-"""Numba-backed replication of fit_ppsynth(method='aggregate') for the
-Germany panel: same grid, same LOO-EWA rule, same outputs. Validated
-against the pure-numpy slow fits."""
+"""ppsynth_fast.py (2.6.0) -- numba-backed engine; the one the front
+ends call by default. Same grid, same LOO-EWA rule, same outputs as
+ppsynth_core.py, with which it shares one block of solver settings and
+returns bit-identical results.
+
+2.6.0 (2026-08-12): realized weight pooling reported (realized_pooling,
+pooling_grid, pooling_q25/q75, pooling_degenerate), identical to the
+core. 2.5.3: donor-support check added, matching the core; found
+missing here by the Stata glue test.
+"""
 import numpy as np
 from fast_core import fista_qp, bcd_partial
 
@@ -128,6 +135,34 @@ def fit_ppsynth(Y_treated, Y_donors, T0, method="aggregate", lam=None,
     else:
         raise ValueError(f"unknown method '{method}'")
 
+
+    # realized weight pooling (added 2.6.0). Identical to ppsynth_core.
+    def _disp(G):
+        G = np.asarray(G, dtype=float)
+        return float(((G - G.mean(axis=0)) ** 2).sum())
+
+    _V0 = _disp(fits[0])
+    if not np.isfinite(_V0) or _V0 < 1e-12:
+        pooling_degenerate = True
+        pooling_grid = None
+        realized_pooling = None
+        pooling_q25 = None
+        pooling_q75 = None
+    else:
+        pooling_degenerate = False
+        pooling_grid = np.array([
+            100.0 * (1.0 - np.sqrt(max(_disp(fits[m]), 0.0) / _V0))
+            for m in range(fits.shape[0])])
+        realized_pooling = float(
+            100.0 * (1.0 - np.sqrt(max(_disp(gamma_mk), 0.0) / _V0)))
+        if agg_mass is None:
+            pooling_q25 = None
+            pooling_q75 = None
+        else:
+            _cum = np.cumsum(np.asarray(agg_mass, dtype=float))
+            pooling_q25 = float(pooling_grid[int(np.argmax(_cum >= 0.25))])
+            pooling_q75 = float(pooling_grid[int(np.argmax(_cum >= 0.75))])
+
     gamma = gamma_mk.T
     gamma_common = gamma.mean(axis=1)
 
@@ -151,11 +186,59 @@ def fit_ppsynth(Y_treated, Y_donors, T0, method="aggregate", lam=None,
                       f"{FITTABILITY_THRESHOLD:g}x own pre-period sd); "
                       f"prefer the aggregation estimate instead.")
 
+    # support check (added 2.5.3). Identical logic and wording to
+    # ppsynth_core.fit_ppsynth. This engine is the one the Stata front end
+    # calls, so the check has to live here too or it never reaches a Stata
+    # user. placebo_inference inherits it through fit_unit.
+    support_outside_periods = []
+    support_outside_count = np.zeros(K, dtype=int)
+    for k in range(K):
+        lo = Y_donors[k][:T0].min(axis=1)
+        hi = Y_donors[k][:T0].max(axis=1)
+        out_t = np.nonzero((Y_treated[k][:T0] < lo) |
+                           (Y_treated[k][:T0] > hi))[0]
+        support_outside_periods.append(out_t)
+        support_outside_count[k] = int(out_t.size)
+    support_outside_share = support_outside_count / float(T0)
+    support_warning = None
+    if support_outside_count.any():
+        names_s = outcome_names if outcome_names is not None else \
+            [str(k) for k in range(K)]
+        bad_s = [int(k) for k in np.nonzero(support_outside_count)[0]]
+        if len(bad_s) == 1:
+            k = bad_s[0]
+            support_warning = (
+                f"CAUTION: outcome '{names_s[k]}' lies outside the support "
+                f"of the donor outcomes in {support_outside_count[k]} of "
+                f"{T0} pre-treatment periods "
+                f"({100.0 * support_outside_share[k]:.0f}%). Synthetic "
+                f"control weights cannot extrapolate beyond the donor "
+                f"range. Check the data and consider revising the donor "
+                f"pool before proceeding.")
+        else:
+            parts = ", ".join(
+                f"'{names_s[k]}' ({support_outside_count[k]} of {T0}, "
+                f"{100.0 * support_outside_share[k]:.0f}%)"
+                for k in bad_s)
+            support_warning = (
+                f"CAUTION: outcomes {parts} lie outside the support of the "
+                f"donor outcomes in the pre-treatment period. Synthetic "
+                f"control weights cannot extrapolate beyond the donor "
+                f"range. Check the data and consider revising the donor "
+                f"pool before proceeding.")
+
     return dict(gamma=gamma, gamma_common=gamma_common, tau=tau,
                 att_path=att_path, method=method, lam=lam_eff,
                 lam_grid=lam_grid_out, agg_mass=agg_mass, eta=eta,
                 cv_curve=cv_curve, gamma_path=fits, pre_rmspe=pre_rmspe,
-                poor_fit_outcomes=poor_fit_idx, cv_warning=cv_warning)
+                poor_fit_outcomes=poor_fit_idx, cv_warning=cv_warning,
+                support_outside_share=support_outside_share,
+                support_outside_periods=support_outside_periods,
+                support_warning=support_warning,
+                realized_pooling=realized_pooling,
+                pooling_grid=pooling_grid, pooling_q25=pooling_q25,
+                pooling_q75=pooling_q75,
+                pooling_degenerate=pooling_degenerate)
 
 
 def _rmspe_stats(fit, T0, eps=1e-12):

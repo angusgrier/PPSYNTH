@@ -1,6 +1,24 @@
 """
-ppsynth_core.py (v2) -- Partial-pooling synthetic control with multiple outcomes.
+ppsynth_core.py (v2, release 2.6.0) -- Partial-pooling synthetic control with multiple outcomes.
 Pure numpy. Backend for the Stata command -ppsynth- and usable directly from Python.
+
+2.6.0 (2026-08-12): realized weight pooling reported. New return keys
+realized_pooling, pooling_grid (per-expert %), pooling_q25/q75 (middle 50%
+of predictive mass, first-crossing convention), pooling_degenerate. The
+display headline moves to the Stata front end; the mass profile becomes an
+option there. No change to the estimator or any fitted quantity.
+
+2.5.2 (2026-07-30): cv_warning rewording; new per-period support check
+(support_outside_share / support_outside_periods / support_warning; fires
+on any violation; report-only). Matching .ado changelog entry pending.
+
+2.5.3 (2026-08-01): solver settings unified with the numba engine (ppsynth_fast.py)
+so the two engines return bit-identical results: corner solves 8000 iters /
+tol 1e-12 (were 5000 / 1e-11), block-coordinate outer loop 300 / 1e-11 (was
+200 / 1e-10), inner FISTA 800 iters (was 400). These are the numba engine's
+existing values, so numba is unchanged and no published result moves. Only
+this engine's output changes, and it now matches numba exactly, verified
+0.00e+00 on the paper's applications.
 
 Estimator family: per-outcome simplex weights gamma_k with fusion penalty
     sum_k (1/T0)||y_k - X_k g_k||^2 + lam * sum_k ||g_k - gbar||^2,
@@ -62,7 +80,7 @@ def _fista(A, b, lam, center, x0, Lmax, n_iter=400, tol=1e-9):
     return x
 
 
-def _bcd(grams, lam, warm, n_outer=200, tol=1e-10):
+def _bcd(grams, lam, warm, n_outer=300, tol=1e-11):
     K = len(grams)
     gam = [g.copy() for g in warm]
     gbar = np.mean(gam, axis=0)
@@ -70,7 +88,7 @@ def _bcd(grams, lam, warm, n_outer=200, tol=1e-10):
         move = 0.0
         for k in range(K):
             A, b, L = grams[k]
-            gn = _fista(A, b, lam, gbar, gam[k], L)
+            gn = _fista(A, b, lam, gbar, gam[k], L, n_iter=800, tol=1e-9)
             move = max(move, float(np.max(np.abs(gn - gam[k]))))
             gam[k] = gn
         gbar = np.mean(gam, axis=0)
@@ -95,12 +113,12 @@ def _fit_all_lams(ys, Xs, lam_grid):
     grams = _grams(ys, Xs)
     unif = np.full(N, 1.0 / N)
     zero = np.zeros(N)
-    sep = [_fista(A, b, 0.0, zero, unif, L, n_iter=5000, tol=1e-11)
+    sep = [_fista(A, b, 0.0, zero, unif, L, n_iter=8000, tol=1e-12)
            for (A, b, L) in grams]
     Acat = np.mean([g[0] for g in grams], axis=0)
     bcat = np.mean([g[1] for g in grams], axis=0)
     gcat = _fista(Acat, bcat, 0.0, zero, unif,
-                  float(np.linalg.eigvalsh(Acat)[-1]), n_iter=5000, tol=1e-11)
+                  float(np.linalg.eigvalsh(Acat)[-1]), n_iter=8000, tol=1e-12)
     out = np.zeros((len(lam_grid), K, N))
     warm = sep
     for j, lam in enumerate(lam_grid):
@@ -135,6 +153,14 @@ def fit_ppsynth(Y_treated, Y_donors, T0, method="aggregate", lam=None,
     method="cv" the returned 'cv_warning' field is populated, since CV's
     summed leave-future-out loss has no such damping and a single
     unfittable outcome can hijack the lambda selection (see Sec 5.3).
+
+    Support check: for each outcome, each pre-treatment period where the
+    treated value falls outside the donor min-max band is a period no
+    convex combination of donors can match in levels. The per-outcome
+    share of such periods is returned in 'support_outside_share' (with the
+    offending period indices in 'support_outside_periods'), and any
+    violation at all populates 'support_warning'. Report-only; the
+    estimator is never modified.
 
     Returns dict (see fields below). Effects are on the ORIGINAL outcome scale.
     """
@@ -202,6 +228,46 @@ def fit_ppsynth(Y_treated, Y_donors, T0, method="aggregate", lam=None,
     else:
         raise ValueError(f"unknown method '{method}'")
 
+
+    # realized weight pooling (added 2.6.0). Reports what the estimator did
+    # to the weights on an interpretable scale: the percent reduction in
+    # weight dispersion relative to separate fitting,
+    # 100*(1 - sqrt(V(G)/V(G_separate))), V(G) = sum_k ||g_k - gbar||^2.
+    # The lambda grid stays the estimator's coordinate system; this is the
+    # reporting layer. The pooling a given lambda delivers is panel-specific
+    # (it depends on how firmly the pre-treatment fit pins down each
+    # outcome's weights), which is why the translation is computed per fit.
+    # The quartiles of predictive mass use a first-crossing convention on
+    # the grid atoms, no interpolation; the lambda-to-pooling map is
+    # monotone along the grid, which makes this well defined.
+    def _disp(G):
+        G = np.asarray(G, dtype=float)
+        return float(((G - G.mean(axis=0)) ** 2).sum())
+
+    _V0 = _disp(fits[0])
+    if not np.isfinite(_V0) or _V0 < 1e-12:
+        # separate fits already agree: the pooling scale is undefined
+        pooling_degenerate = True
+        pooling_grid = None
+        realized_pooling = None
+        pooling_q25 = None
+        pooling_q75 = None
+    else:
+        pooling_degenerate = False
+        pooling_grid = np.array([
+            100.0 * (1.0 - np.sqrt(max(_disp(fits[m]), 0.0) / _V0))
+            for m in range(fits.shape[0])])
+        realized_pooling = float(
+            100.0 * (1.0 - np.sqrt(max(_disp(gamma_mk), 0.0) / _V0)))
+        if agg_mass is None:
+            # cv path: no aggregation mass, so no predictive-mass interval
+            pooling_q25 = None
+            pooling_q75 = None
+        else:
+            _cum = np.cumsum(np.asarray(agg_mass, dtype=float))
+            pooling_q25 = float(pooling_grid[int(np.argmax(_cum >= 0.25))])
+            pooling_q75 = float(pooling_grid[int(np.argmax(_cum >= 0.75))])
+
     gamma = gamma_mk.T                                # (N0, K)
     gamma_common = gamma.mean(axis=1)
 
@@ -214,11 +280,13 @@ def fit_ppsynth(Y_treated, Y_donors, T0, method="aggregate", lam=None,
         pre_rmspe[k] = float(np.sqrt(np.mean(gap[:T0] ** 2)))
 
     # fittability guardrail: an outcome with pre-RMSPE close to (or above) its
-    # own pre-period sd carries little identifying signal. Aggregation just
-    # down-weights such an expert via its LOO loss and is otherwise unaffected;
-    # CV's leave-future-out loss sums across outcomes with no such damping, so
-    # a single unfittable outcome can dominate the grid search (see Sec 5.3's
-    # Bolivia investment-share case). We therefore only flag/annotate CV.
+    # own pre-period sd carries little identifying signal. Mass attaches to
+    # grid experts, not outcomes: an unfittable outcome with a flat-in-lambda
+    # LOO record contributes little to the expert ranking (the Bolivia case),
+    # but that is a property of the record, not a guarantee. CV's leave-
+    # future-out loss sums across outcomes with no damping, so a single
+    # unfittable outcome can dominate the grid search (see Sec 5.3). The
+    # durable fix is the guardrail itself: check the fit, question the seat.
     poor_fit = pre_rmspe > (FITTABILITY_THRESHOLD * sds)
     poor_fit_idx = [int(k) for k in np.nonzero(poor_fit)[0]]
     cv_warning = None
@@ -226,16 +294,82 @@ def fit_ppsynth(Y_treated, Y_donors, T0, method="aggregate", lam=None,
         names = outcome_names if outcome_names is not None else \
             [str(k) for k in range(K)]
         bad = ", ".join(names[k] for k in poor_fit_idx)
-        cv_warning = (f"CAUTION: CV lambda selection driven by poor-fitting "
-                      f"outcome(s) {bad} (pre-RMSPE exceeds "
-                      f"{FITTABILITY_THRESHOLD:g}x own pre-period sd); "
-                      f"prefer the aggregation estimate instead.")
+        one = len(poor_fit_idx) == 1
+        # The message states only what the flag established, a pre-treatment
+        # fit failure, and no more. It does not assert that the grid search
+        # was driven by this outcome, because nothing here checks that. It
+        # does not rank the two estimators either: aggregation's abstention
+        # in the Bolivia record is a property of that record and not a
+        # general guarantee, so the software must not promise one. The
+        # advice points at the design instead. Dropping on this basis is
+        # not a post hoc specification search, since pre-RMSPE uses
+        # pre-treatment data only and the decision is therefore available
+        # before any effect is seen.
+        cv_warning = (f"CAUTION: outcome{'' if one else 's'} {bad} "
+                      f"{'fits' if one else 'fit'} poorly (pre-RMSPE exceeds "
+                      f"{FITTABILITY_THRESHOLD:g}x "
+                      f"{'its' if one else 'their'} own pre-period sd). "
+                      f"Consider removing "
+                      f"{'it' if one else 'them'} from the model.")
+
+    # support check (convex hull in Abadie's sense, per period; added
+    # 2026-07-30). The synthetic control is a convex combination of donors,
+    # so in every period it lies inside the donor min-max band. Periods
+    # where the treated outcome falls outside that band cannot be matched
+    # in levels by ANY simplex weights; the fit there is extrapolation by
+    # necessity. The check uses pre-treatment data only and no fitted
+    # object, so it is available before any effect is seen. Boundary counts
+    # as inside. Report-only: nothing downstream is modified. Fires on any
+    # violation (KG decision, 2026-07-30).
+    support_outside_periods = []
+    support_outside_count = np.zeros(K, dtype=int)
+    for k in range(K):
+        lo = Y_donors[k][:T0].min(axis=1)
+        hi = Y_donors[k][:T0].max(axis=1)
+        out_t = np.nonzero((Y_treated[k][:T0] < lo) |
+                           (Y_treated[k][:T0] > hi))[0]
+        support_outside_periods.append(out_t)
+        support_outside_count[k] = int(out_t.size)
+    support_outside_share = support_outside_count / float(T0)
+    support_warning = None
+    if support_outside_count.any():
+        names_s = outcome_names if outcome_names is not None else \
+            [str(k) for k in range(K)]
+        bad_s = [int(k) for k in np.nonzero(support_outside_count)[0]]
+        if len(bad_s) == 1:
+            k = bad_s[0]
+            support_warning = (
+                f"CAUTION: outcome '{names_s[k]}' lies outside the support "
+                f"of the donor outcomes in {support_outside_count[k]} of "
+                f"{T0} pre-treatment periods "
+                f"({100.0 * support_outside_share[k]:.0f}%). Synthetic "
+                f"control weights cannot extrapolate beyond the donor "
+                f"range. Check the data and consider revising the donor "
+                f"pool before proceeding.")
+        else:
+            parts = ", ".join(
+                f"'{names_s[k]}' ({support_outside_count[k]} of {T0}, "
+                f"{100.0 * support_outside_share[k]:.0f}%)"
+                for k in bad_s)
+            support_warning = (
+                f"CAUTION: outcomes {parts} lie outside the support of the "
+                f"donor outcomes in the pre-treatment period. Synthetic "
+                f"control weights cannot extrapolate beyond the donor "
+                f"range. Check the data and consider revising the donor "
+                f"pool before proceeding.")
 
     return dict(gamma=gamma, gamma_common=gamma_common, tau=tau,
                 att_path=att_path, method=method, lam=lam_eff,
                 lam_grid=lam_grid, agg_mass=agg_mass, eta=eta,
                 cv_curve=cv_curve, gamma_path=fits, pre_rmspe=pre_rmspe,
-                poor_fit_outcomes=poor_fit_idx, cv_warning=cv_warning)
+                poor_fit_outcomes=poor_fit_idx, cv_warning=cv_warning,
+                support_outside_share=support_outside_share,
+                support_outside_periods=support_outside_periods,
+                support_warning=support_warning,
+                realized_pooling=realized_pooling,
+                pooling_grid=pooling_grid, pooling_q25=pooling_q25,
+                pooling_q75=pooling_q75,
+                pooling_degenerate=pooling_degenerate)
 
 
 # ----------------------------------------------------------------------
@@ -367,4 +501,41 @@ def _ppsynth_selftest_guardrail():
     assert fit_cv["poor_fit_outcomes"] == [1]
     assert fit_cv["cv_warning"] is not None, "CV must be annotated when hijacked"
     assert "noisy" in fit_cv["cv_warning"]
+    return True
+
+
+def _ppsynth_selftest_support():
+    """Support-check regression: one outcome strictly inside the donor
+    band every pre-period (no warning), one pushed above the band in a
+    known set of periods (warning fires, correct count, correct name).
+    Boundary case: touching the band edge counts as inside. Called by
+    ppsynth_setup alongside the other selftests."""
+    import numpy as _np
+    rng = _np.random.default_rng(7)
+    T0, T1, J = 20, 5, 6
+    X = rng.normal(0, 1, (T0 + T1, J)).cumsum(0)
+    # inside: exact interior convex combination, never leaves the band
+    Yin = X @ _np.full(J, 1.0 / J)
+    # outside: same combination pushed above the running max in 4 periods
+    Yout = Yin.copy()
+    push = [2, 7, 11, 16]
+    Yout[push] = X[push].max(axis=1) + 1.0
+    fit = fit_ppsynth([Yin, Yout], [X, X], T0=T0,
+                      outcome_names=["inside", "poking"])
+    assert fit["support_outside_share"][0] == 0.0, "interior combo flagged"
+    assert int(round(fit["support_outside_share"][1] * T0)) == 4, \
+        "wrong violation count"
+    assert list(fit["support_outside_periods"][1]) == push, "wrong periods"
+    w = fit["support_warning"]
+    assert w is not None and "poking" in w and "inside" not in w.split(
+        "outcome '")[0], "warning must name only the offender"
+    assert "4 of 20" in w and "20%" in w, "warning must report count and share"
+    # boundary: treated equal to a donor is on the band edge, inside
+    fit_b = fit_ppsynth([X[:, 0].copy(), Yin], [X, X], T0=T0)
+    assert fit_b["support_warning"] is None, "band edge must count as inside"
+    # single-violation firing: one period outside is enough
+    Yone = Yin.copy(); Yone[5] = X[5].max() + 1.0
+    fit_1 = fit_ppsynth([Yone], [X], T0=T0, outcome_names=["once"])
+    assert fit_1["support_warning"] is not None and "1 of 20" in \
+        fit_1["support_warning"], "must fire on any violation"
     return True
