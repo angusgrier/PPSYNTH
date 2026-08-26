@@ -68,6 +68,12 @@ Troubleshooting.
 
 ## Versions
 
+- ppsynth 2.6.1 (2026-08-25): metadata-only. Moved the full version
+  history out of the ado's starred header (which -which- prints in
+  full) into CHANGELOG.md; -which ppsynth- now shows a two-line
+  banner. Corrected the help file's stale internal version stamp.
+  No numerical or behavioral change; engines identical to 2.6.0.
+
 - ppsynth 2.6.0 (2026-08-12): current. The default display now leads with
   realized weight pooling (percent reduction in weight dispersion relative
   to separate fitting) and the middle 50% of predictive mass on the pooling
