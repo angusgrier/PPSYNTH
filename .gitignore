@@ -1,0 +1,13 @@
+__pycache__/
+*.py[cod]
+*.nb[ci]
+.DS_Store
+.venv/
+replication/**/output/
+replication/simulations/*results/
+replication/simulations/rerun.csv
+replication/simulations/paired.csv
+replication/simulations/demo.csv
+replication/theory/*.csv
+replication/theory/*.png
+replication/theory/*.pdf

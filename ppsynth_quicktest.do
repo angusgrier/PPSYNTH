@@ -1,4 +1,4 @@
-* ppsynth_quicktest.do — 30-second smoke test on a simulated panel
+* ppsynth_quicktest.do — smoke test on a simulated panel
 * No data file needed. For the real worked example on the German
 * reunification application from the paper, see ppsynth_example.do.
 clear all
@@ -25,4 +25,5 @@ forvalues k = 1/4 {
 ppsynth y1 y2 y3 y4, trunit(1) trperiod(2016) id(id) time(year)
 matrix list r(gamma)
 matrix list r(tau)
-display "selected lambda = " r(lambda)
+display "Realized pooling (%) = " r(realized_pooling)
+display "Weighted median penalty = " r(lambda)

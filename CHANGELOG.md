@@ -1,6 +1,17 @@
 # ppsynth changelog
 
-## 2.6.1 (2026-08-25)
+## December 2026 — documentation and replication
+
+- Added the December working paper, a [replication guide](replication/README.md), and data, code and reference results for the theory, simulations and applications.
+- Linked the [R package on CRAN](https://CRAN.R-project.org/package=ppsynth) and added examples for R, Stata and Python.
+- Matched the German placebo example to the 1990–96 window in Table 2. The complete data still run through 2004.
+- Updated the citation, Stata help and quick start. The estimator and defaults are unchanged.
+
+## R 0.2.1 (2026-11-08)
+
+Published on CRAN. The R package uses its own version numbers. See its [manual](https://cran.r-project.org/web/packages/ppsynth/ppsynth.pdf) and [vignette](https://cran.r-project.org/web/packages/ppsynth/vignettes/ppsynth.html).
+
+## Stata and Python 2.6.1 (2026-08-25)
 
 Metadata-only release; no numerical or behavioral change. The full
 version history moved from starred comments in ppsynth.ado (which
@@ -15,8 +26,8 @@ Zapata. Engines are byte-identical to 2.6.0.
 (realized weight pooling headline; mass profile
 becomes the -massprofile- option)
 The default display now leads with two lines: the realized weight pooling
-of the final estimator (percent reduction in weight dispersion relative to
-separate fitting) and the middle 50% of predictive mass on the pooling
+of the final estimator (percentage reduction in the distance from each donor’s
+average weight relative to separate fitting) and the middle 50% of predictive mass on the pooling
 scale. The lambda-grid mass table moved behind the new -massprofile-
 option, which also prints per-expert pooling percentages and a note that
 the pooling delivered by a given lambda is panel-specific. New returns:

@@ -14,53 +14,44 @@
 [{opt meth:od(aggregate|cv)} {opt lam:bda(#|inf)} {opt hold:out(#)}
 {opt inf:erence} {opt conv:ention(phipson_smyth|strict)} {opt massp:rofile} {opt fig} {opt like:synth} {opt eff:ects} {opt sav:ing(stub)}]
 
-{p 4 6 2}{varlist} contains two or more outcome variables (K >= 2) in a long
-panel. Requires Stata 16+ with Python (numpy, scipy, and numba installed) and
-{cmd:ppsynth_fast.py}, {cmd:fast_core.py}, and {cmd:ppsynth_core.py} on the
-adopath (same folder as the ado-file is fine). {cmd:ppsynth} runs on the
-numba-compiled engine by default; if numba is unavailable it falls back
-automatically to a pure-Python reference engine, which returns identical
-results and is substantially slower, especially with {opt inference}. Run {help ppsynth_setup} once to
-check the environment, install missing packages, and warm numba's JIT cache.
+{p 4 6 2}{varlist} lists the outcomes in a balanced panel with one observation
+per unit and date. Use at least four pretreatment periods. Requires Stata 16
+or later with Python. Keep {cmd:ppsynth_fast.py}, {cmd:fast_core.py} and
+{cmd:ppsynth_core.py} in the same directory as {cmd:ppsynth.ado}. Run
+{cmd:ppsynth_setup} to check the Python installation, install missing
+packages and test the engines. The fast engine uses NumPy, SciPy and Numba.
+If it cannot be imported, {cmd:ppsynth} uses the slower NumPy reference
+engine. See the {browse "https://github.com/angusgrier/PPSYNTH/blob/main/INSTALL.md":installation guide}.{p_end}
 
 {title:Description}
 
 {pstd}
-{cmd:ppsynth} estimates synthetic-control weights for multiple outcomes with
-partial pooling: each outcome gets its own simplex weight vector, shrunk toward
-a common centroid (the cross-outcome mean weight vector) by a fusion penalty of
-strength lambda. lambda = 0 reproduces separate per-outcome SCM; lambda = inf
-reproduces common (concatenated) weights as in Sun, Ben-Michael and Feller
-(REStat 2025). Both corners are computed exactly; interior values on the grid
-{cmd:0 .01 .03 .1 .3 1 3 10 30 inf} are computed by block-coordinate descent,
-warm-started along the grid.
+{cmd:ppsynth} estimates donor weights for each outcome. The weights are
+nonnegative and sum to one for each outcome. A penalty pulls each donor's
+weights toward that donor's average weight across outcomes. With lambda = 0,
+each outcome gets a separate synthetic control. With lambda = inf, all
+outcomes use the same weights. Intermediate values allow partial pooling.
+The grid is {cmd:0 .01 .03 .1 .3 1 3 10 30 inf}.{p_end}
+
+{pstd}Choose between two ways of using this grid:{p_end}
+
+{phang2}{cmd:method(aggregate)} (the default) averages the donor weights
+estimated at each grid point. It leaves out one pretreatment date at a time
+to score each fit. Fits with smaller prediction errors receive more weight
+in the average. The reported donor weights use the entire pretreatment
+period. Use {opt massprofile} to see how much weight each fit receives.{p_end}
+
+{phang2}{cmd:method(cv)} uses holdout cross validation to select one
+penalty. It holds out the last {opt holdout(#)} pretreatment periods and
+chooses the grid point that best predicts those observations across
+outcomes. It then uses the full pretreatment period to estimate donor
+weights at that penalty. An outcome that is difficult to predict can have
+a large effect on the choice, as in the Bolivia example in Section 5C.{p_end}
 
 {pstd}
-Two tuning methods, selected by {opt method()}:
-
-{phang2}{cmd:method(aggregate)} (the default) -- exponentially weighted
-average over the lambda-grid "experts," each scored by leave-one-out
-prediction on the pre-period. The reported weights are the mass-weighted
-average of expert weights, a convex combination and hence itself on the
-simplex. This is the paper's primary/recommended estimator; it carries a
-pathwise regret guarantee relative to every expert on the grid, including
-both corners. The aggregation mass over the grid, available with
-{opt massprofile}, reports relative leave-one-out predictive support across
-penalty strengths. The default display instead reports the final
-estimator's realized weight pooling and the middle 50% of predictive mass
-on the realized-pooling scale.{p_end}
-
-{phang2}{cmd:method(cv)} -- leave-future-out cross-validation selects a
-single lambda from the grid (holdout periods specified by {opt holdout()},
-default max(2, T0/4)). This is a companion/diagnostic, not the primary
-estimator: its loss is summed across outcomes with no down-weighting, so a
-single poorly-fitting outcome can dominate the selection (see the
-fittability guardrail below, and Sec 5.3 of the working paper for a worked
-example).{p_end}
-
-{pstd}
-{opt lambda(#)} overrides both of the above and fixes lambda directly (pass
-{cmd:inf} for the common-weights corner).
+{opt lambda(#)} overrides either method. Use a value from the grid; an
+off-grid number is mapped to the nearest grid point. Use {cmd:lambda(inf)}
+for common weights.{p_end}
 
 {pstd}
 Donor-support check: for each outcome, {cmd:ppsynth} counts the pre-treatment
@@ -93,7 +84,7 @@ p-values use the mean and max of the ratios studentized over all N0+1 units
 (treated + all donors, to preserve exchangeability under the sharp null).
 {opt convention()} controls the p-value formula:
 
-{phang2}{cmd:convention(phipson_smyth)} (the default) -- p = (1 + the count of placebo ratios at or above the treated ratio) / (N0+1). Always valid (Phipson & Smyth 2010); minimum attainable value is 1/(N0+1).{p_end}
+{phang2}{cmd:convention(phipson_smyth)} (the default) -- p = (1 + the count of placebo ratios at or above the treated ratio) / (N0+1). The smallest possible value is 1/(N0+1). A randomization interpretation requires exchangeability under the null.{p_end}
 
 {phang2}{cmd:convention(strict)} -- p = (the count of placebo ratios strictly above the treated ratio) / (N0+1), the synth-style strict-exceedance count. Can be exactly zero and is anti-conservative; provided for comparability with legacy synth output, not recommended as the primary reported number.{p_end}
 
@@ -101,7 +92,7 @@ p-values use the mean and max of the ratios studentized over all N0+1 units
 
 {phang}
 {opt massprofile} prints the aggregation mass profile: the lambda grid, each
-expert's realized pooling percentage, and its aggregation mass, with a note
+fit's realized pooling percentage, and its weight in the average, with a note
 on the panel-specificity of the lambda-to-pooling translation. Before 2.6.0
 this table was part of the default display.
 
@@ -117,12 +108,13 @@ this table was part of the default display.
 {phang}{opt method(string)} {cmd:aggregate} (default) or {cmd:cv}; see
 Description.
 
-{phang}{opt lambda(#)} fix the pooling strength instead of tuning it; pass
+{phang}{opt lambda(#)} fix the penalty at a grid value instead of tuning it; pass
 {cmd:inf} (or {cmd:.}) for the common-weights corner. Overrides
 {opt method()}.
 
 {phang}{opt holdout(#)} pre-periods held out for leave-future-out scoring
-under {opt method(cv)} (default: max(2, T0/4)). Has no effect under
+under {opt method(cv)} (default: max(2, floor(T0/4))). Leave at least three
+pretreatment periods for fitting. Has no effect under
 {opt method(aggregate)}, which uses leave-one-out instead.
 
 {phang}{opt inference} run placebo (in-space permutation) inference; adds
@@ -145,7 +137,7 @@ it runs; typical times are one to five minutes on 20-donor panels.
 {cmd:method(aggregate)}) or
 {cmd:ppsynth_cv} (leave-future-out loss over the grid, drawn instead under
 {cmd:method(cv)}); {cmd:ppsynth_paths} (treated vs. synthetic paths, one
-panel per outcome, vertical line at the first treated period); and
+panel per outcome, vertical line at the last pretreatment date by default); and
 {cmd:ppsynth_gaps} (gap paths with the whole-pipeline placebo gap paths in
 gray; requires {opt inference}, skipped with a note otherwise). All are
 plain {help twoway} objects built from the stored matrices below, so any
@@ -187,44 +179,33 @@ files rather than the session's graph memory are the record.
 The effect column reports the {it:mean post-treatment effect}: the average
 of the treated-minus-synthetic gap over the post-treatment periods, on the
 outcome's original scale. The per-period path is available with the
-{opt effects} option and in {cmd:r(att)}.
+{opt effects} option and in {cmd:r(att_path)}.
 
 {pstd}
-The default display leads with two lines. {it:Realized weight pooling} is
-what the final estimator did to the weights: the percent reduction in weight
-dispersion relative to separate fitting,
-100 (1 - sqrt{V(Gamma-hat)/V(Gamma-hat(0))}). {it:Middle 50% of predictive
-mass} is the range of pooling strengths over which the central half of the
-aggregation mass lies, computed on the grid atoms with a first-crossing
-convention and no interpolation. The two summaries need not coincide: the first is
-calculated from the final averaged weight vectors, while the second
-summarizes the candidate experts receiving predictive mass.
+{it:Realized weight pooling} measures how much closer the final donor
+weights are to their averages across outcomes than when each outcome is
+fitted separately. If V is the sum of squared deviations from those
+averages, the reported percentage is 100 (1 - sqrt(V(final)/V(separate))).
+It is zero for separate weights and 100 for common weights. If the
+separate estimates already agree, the measure is undefined.{p_end}
 
 {pstd}
-The pooling delivered by a given lambda is panel-specific. Lambda enters the
-objective only relative to how firmly the pre-treatment fit pins down each
-outcome's donor weights, so the same lambda can deliver very different
-amounts of pooling in different panels. Lambda therefore remains the
-estimator's internal coordinate, and results are reported on the pooling
-scale. The {opt massprofile} option prints the full translation for the
-panel at hand: the lambda grid, each expert's realized pooling percent, and
-its share of aggregation mass in percent, headed by the mass-weighted median
-lambda (the grid value at which cumulative aggregation mass reaches one
-half; also in {cmd:r(lambda)}).
+{it:Middle 50% of predictive mass} describes the fits used in the average.
+Read across the grid in order of increasing penalty. The endpoints are the
+pooling percentages of the first fits at which the cumulative averaging
+weight reaches 25% and 75%. This is not a confidence interval.{p_end}
 
 {title:Reading the mass profile}
 
-{pstd}The {opt massprofile} option reports the aggregation weights over
-the fixed lambda grid (also in {cmd:r(agg_mass)}). These weights measure
-relative leave-one-out predictive support for the candidate penalty
-strengths. A concentrated profile indicates that a narrow part of the
-penalty path predicts best; a diffuse profile indicates that several
-penalty strengths predict similarly. Because the mapping from lambda to
-realized pooling is panel-specific, profile location should not itself be
-interpreted as an amount of pooling. Use realized weight pooling and the
-middle-50% range in the default output for that purpose. The profile is a
-diagnostic of the estimation sample, not a test statistic; inference comes
-from {opt inference}.{p_end}
+{pstd}
+Under {cmd:method(aggregate)}, {opt massprofile} prints each grid value,
+the realized pooling at that value and the weight the fit receives in the
+final average. The same penalty can produce quite different amounts of
+pooling in different applications. Use {cmd:r(realized_pooling)} to compare
+the final estimates across applications. The averaging weights are stored
+in {cmd:r(agg_mass)} as fractions, not percentages. The weighted median
+penalty, {cmd:r(lambda)}, summarizes the averaging weights. It is not a
+selected penalty.{p_end}
 
 {pstd}NOTE on retrieving results later: like all r-class results,
 {cmd:r(agg_mass)} and friends are cleared by most subsequent commands
@@ -250,13 +231,13 @@ Stata; the command returns on its own.
 {pstd}{ul:Matrices}{p_end}
 {phang}{cmd:r(gamma)}{space 8}donors-by-outcomes weight matrix (rows named
 by donor id, columns by outcome).{p_end}
-{phang}{cmd:r(gamma_common)}{space 1}centroid weights (cross-outcome mean
-per donor).{p_end}
+{phang}{cmd:r(gamma_common)}{space 1}each donor's average weight
+across outcomes.{p_end}
 {phang}{cmd:r(tau)}{space 10}ATT per outcome, original scale.{p_end}
 {phang}{cmd:r(pre_rmspe)}{space 3}pre-period RMSPE per outcome, original
 scale.{p_end}
 {phang}{cmd:r(lam_grid)}{space 4}the lambda grid used (inf stored as 1e6).{p_end}
-{phang}{cmd:r(agg_mass)}{space 5}expert mass over the grid; present only
+{phang}{cmd:r(agg_mass)}{space 5}averaging weights over the grid; present only
 under {opt method(aggregate)}.{p_end}
 {phang}{cmd:r(cv_curve)}{space 5}leave-future-out loss over the grid;
 present only under {opt method(cv)}.{p_end}
@@ -278,16 +259,18 @@ the active convention; present with {opt effects} + {opt inference}. See
 the multiplicity note under Options.{p_end}
 
 {pstd}{ul:Scalars}{p_end}
-{phang}{cmd:r(lambda)} effective/selected lambda (inf stored as 1e6);
-{cmd:r(T0)} pre-periods; {cmd:r(T1)} post-periods; {cmd:r(N0)} donor count;
-{cmd:r(p_joint_max)}, {cmd:r(p_joint_mean)} joint placebo p-values (with
-{opt inference} only).{p_end}
+{phang}{cmd:r(lambda)} weighted median penalty under averaging, selected
+penalty under CV, or fixed grid value under {opt lambda()} (inf stored as 1e6);
+{cmd:r(T0)} pretreatment periods; {cmd:r(T1)} posttreatment periods;
+{cmd:r(N0)} donor count; {cmd:r(p_joint_max)}, {cmd:r(p_joint_mean)} joint
+placebo p-values (with {opt inference} only).{p_end}
+{phang}{cmd:r(realized_pooling)} realized weight pooling in percent, when
+defined; {cmd:r(pooling_q25)} and {cmd:r(pooling_q75)} the middle 50% of
+predictive mass on the pooling scale, when available.{p_end}
 
 {pstd}{ul:Locals}{p_end}
 {phang}{cmd:r(method)} method used; {cmd:r(outcomes)} the outcome varlist;
-{cmd:r(realized_pooling)} realized weight pooling of the final estimator, in
-percent; {cmd:r(pooling_q25)} and {cmd:r(pooling_q75)} the middle 50% of
-predictive mass on the pooling scale; {cmd:r(pooling_grid)} per-expert
+{cmd:r(pooling_grid)} per-fit
 pooling percentages as a space-separated string aligned with
 {cmd:r(lam_grid)}; {cmd:r(cv_warning)} fittability-guardrail caution text (empty string if not
 triggered); {cmd:r(support_warning)} donor-support caution text (empty string
@@ -299,13 +282,17 @@ if not triggered); {cmd:r(engine_note)} non-empty only if numba was unavailable 
 
 {pstd}The German reunification application of the paper (data included with
 the package as {cmd:germany_panel.dta}; five outcomes, treated unit 8,
-first treated year 1990):{p_end}
+first treated year 1990). The data extend through 2004. For Table 2, keep
+all pretreatment observations and end the sample in 1996:{p_end}
 
 {phang2}{cmd:. use germany_panel.dta, clear}{p_end}
+{phang2}{cmd:. keep if year <= 1996}{p_end}
 {phang2}{cmd:. ppsynth proprights money inttrade regulation csh_g, trunit(8) trperiod(1990) id(id) time(year)}{p_end}
 
-{pstd}Whole-pipeline placebo inference with figures and per-period
-tables:{p_end}
+{pstd}The command below runs placebo inference through 1996. Expect 16.1%
+realized pooling and a property rights rank of 2 out of 21 (p = 0.095).
+Using the full panel through 2004 instead gives a rank of 9 out of 21
+(p = 0.429).{p_end}
 
 {phang2}{cmd:. ppsynth proprights money inttrade regulation csh_g, trunit(8) trperiod(1990) id(id) time(year) inference effects fig}{p_end}
 
@@ -325,8 +312,11 @@ germ_gaps.gph to the working directory):{p_end}
 
 {title:Reference}
 
-{pstd}Working paper: Grier, K. B. "Correlated Weights: Partial Pooling for
-Synthetic Control with Multiple Outcomes." Texas Tech University.{p_end}
+{pstd}Grier, Kevin B. 2026. "Meet Me in the Middle: Partial Pooling for
+Synthetic Control with Multiple Outcomes." Working paper, Texas Tech University.{p_end}
+
+{pstd}{browse "https://github.com/angusgrier/PPSYNTH":Software and examples}
+{hline 2} {browse "https://CRAN.R-project.org/package=ppsynth":R package on CRAN}.{p_end}
 
 {pstd}Sun, L., E. Ben-Michael, and A. Feller. 2025. "Using Multiple Outcomes
 to Improve the Synthetic Control Method." Review of Economics and

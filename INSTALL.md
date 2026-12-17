@@ -1,128 +1,84 @@
-# Installing ppsynth (Stata)
+# Installing ppsynth
 
-## The short version
+Choose [R](#r), [Stata](#stata), or [Python](#python). All three implement the estimator in Kevin B. Grier's *Meet Me in the Middle: Partial Pooling for Synthetic Control with Multiple Outcomes*. To reproduce the paper, see the [replication guide](replication/README.md).
 
-    net install ppsynth, from(<URL when hosted>)
-    ppsynth_setup
+## R
 
-If the second command ends with "ppsynth is ready", you are done.
+Install [ppsynth from CRAN](https://CRAN.R-project.org/package=ppsynth) in R 4.1 or later. You do not need Stata, Python, or the GitHub download.
 
-## From a zip or folder (no net install)
+```r
+install.packages("ppsynth")
+library(ppsynth)
+vignette("ppsynth", package = "ppsynth")
+```
 
-Unzip everything into one folder, then in Stata:
+The [vignette](https://cran.r-project.org/web/packages/ppsynth/vignettes/ppsynth.html) uses the full Germany panel. To reproduce Table 2, restrict the data to years through 1996 before fitting the model and running placebo inference.
 
-    cd "/Users/yourname/Downloads/ppsynth_ra_kit"   // Mac: the folder with ppsynth.ado in it
-    * cd "C:/Users/yourname/Downloads/ppsynth_ra_kit"  // Windows equivalent
-    ppsynth_setup
+## Stata
 
-The command is `cd` followed by the quoted full path; on a Mac the path
-starts with a leading `/Users/...` (there is no `c:` drive). Confirm with
-`pwd`, and `ls` should show `ppsynth.ado`.
+Use **Stata 16 or later** with Python integration. The setup command looks for Python 3.10 through 3.13. If you need Python, install [Python 3.13](https://www.python.org/downloads/) and restart Stata.
 
-Working from the folder is the whole trick. Stata finds the ado files and
-the Python engines in the current directory, and the worked example
-(`ppsynth_example.do`) expects `germany_panel.dta` there too. If you would
-rather install permanently, copy the `.ado`, `.sthlp`, and `.py` files to
-your PERSONAL ado directory (type `sysdir` to find it) and keep the `.dta`
-and `.do` files wherever you like.
+[Download the ZIP](https://github.com/angusgrier/PPSYNTH/archive/refs/heads/main.zip), extract it, and change Stata's working directory to the folder containing `ppsynth.ado`. For example, on a Mac:
 
-## What ppsynth_setup does
+```stata
+cd "/Users/Kevin/Downloads/PPSYNTH-main"
+```
 
-One command diagnoses and repairs the environment, printing one line per step:
+On Windows, the equivalent is `cd "C:/Users/Kevin/Downloads/PPSYNTH-main"`. Replace the example path with your own. Then run:
 
-1. Confirms Stata 16+ (Python integration was added in Stata 16).
-2. Confirms Stata can see a Python installation; if not, tells you exactly
-   what to install and how to bind it (`python search`, `set python_exec`).
-3. Installs numpy, scipy, and numba if missing -- into the *same* Python Stata is
-   bound to, which is the single most common thing that goes wrong when
-   people pip-install by hand.
-4. Confirms the compute engines are on the adopath: the numba-compiled
-   fast engine (`ppsynth_fast.py` + `fast_core.py`, what `ppsynth` runs by
-   default) and the pure-Python reference engine (`ppsynth_core.py`, the
-   correctness baseline and automatic fallback).
-5. Runs end-to-end self-tests on an embedded toy panel: first on the
-   reference engine, then on the fast engine. The fast-engine test also
-   compiles and warms numba's JIT cache, so your first real fit is not
-   paying compile time; it is the slowest ppsynth call you will ever make,
-   and every later call reuses the cache. Both tests check fits against
-   stored invariants, including the fittability guardrail and a regression
-   test for solver convergence.
+```stata
+which ppsynth
+ppsynth_setup
+help ppsynth
+```
 
-Run `ppsynth_setup, check` to diagnose without changing anything.
+When setup reports `ppsynth is ready`, try the examples from the same directory. **Save any open data first.** The examples load or generate their own data.
 
-## Requirements
+```stata
+do ppsynth_quicktest.do
+do ppsynth_example.do
+```
 
-- Stata 16 or newer.
-- Python 3.8+ (python.org or Anaconda). If you have no Python at all:
-  install it, restart Stata, rerun `ppsynth_setup`.
-- Internet access the first time (for pip). Air-gapped machines: install
-  numpy, scipy, and numba by your usual offline means; `ppsynth_setup, check`
-  will confirm.
+The first example simulates data. The second uses the included `germany_panel.dta`. Germany's realized pooling should be **16.1%**. For Table 2, use the 1990–96 effect window. Property rights ranks second out of 21 units with the default placebo test (p = 0.095).
 
-## If something fails
+To run the command from other working directories, copy the two `.ado` files, the `.sthlp` file and the three `.py` files from the repository root into the same directory on your Stata search path. Type `sysdir` to locate your PERSONAL ado directory. Run the examples from the extracted folder so Stata can find the data.
 
-Every failure prints exactly one actionable line. If the self-test itself
-fails, please email the full setup output plus your OS and
-`python --version` to kevin.grier@ttu.edu.
+### What setup does
 
-## Binding Stata to Python by hand (if setup's automatic path fails)
+- Checks which Python Stata uses. If that version is unsuitable, setup searches for a supported interpreter and may change Stata's permanent Python setting.
+- Installs missing NumPy, SciPy and Numba packages with pip into that interpreter. This step requires internet access unless the packages are already installed. Use `ppsynth_setup, check` to skip package installation.
+- Tests the NumPy reference engine. If the fast engine is available, setup also tests it and compiles the Numba routines for reuse.
 
-`ppsynth_setup` handles this automatically, but for users coming from
-tools like `scpi` who want to manage the binding themselves:
+If setup reports `ppsynth is ready (reference engine)`, you can proceed. The reference engine uses the same estimator but takes longer, especially for placebo inference. During inference Stata may stop responding until the calculations finish.
 
-1. In Stata, `python search` lists every Python installation Stata can
-   see. If the list is empty, install Python 3 (python.org or Anaconda)
-   and restart Stata.
-2. Pick one and bind it permanently, e.g.
-   `set python_exec "/opt/miniconda3/bin/python", permanently`
-   (conda users: bind the python inside the environment you want, and
-   activate that environment before launching Stata from a terminal if
-   you use one).
-3. Restart Stata and confirm with `python query` -- the `python_exec`
-   line should show the executable you chose.
-4. Packages must be installed into THAT python. Either rerun
-   `ppsynth_setup` (it pips into the bound python) or, in a terminal,
-   `/that/exact/python -m pip install numpy scipy numba`.
+### If Stata cannot find Python or a package
 
-The single most common failure is two Pythons: pip installed into one
-while Stata is bound to another. `python query` is the referee.
+Run `python query` to identify the interpreter Stata uses and `python search` to list other installations. If you need to switch, start a fresh Stata session and set the path **before** running Python. For example:
 
-**Apple Silicon Macs secretly running Intel Stata (Rosetta).** If your
-Mac has an M-series chip but Stata was migrated from an older Intel Mac,
-Stata may run under Rosetta translation, making pip shop for Intel wheels.
-Setup detects this and says so. The fix is one checkbox: quit Stata,
-Applications, right-click Stata, Get Info, uncheck Open using Rosetta,
-relaunch. Everything in Stata gets faster, not just ppsynth.
+```stata
+set python_exec "/opt/miniconda3/bin/python", permanently
+```
 
-**Intel Macs.** numba stopped providing Intel-Mac wheels after 0.62.1.
-`ppsynth_setup` detects the chip and pins that version automatically. If
-even the pinned install fails, setup completes anyway and ppsynth runs on
-the pure-numpy reference engine, which produces identical results, just
-more slowly (large placebo suites in particular).
+Use a path from your own search results. Restart Stata, run `python query` again and rerun `ppsynth_setup`. Installing packages into another Python environment will not make them available to Stata.
 
-**Too-new Pythons.** numba and llvmlite publish wheels a few months
-behind each new Python release, so the newest python.org build can be
-AHEAD of what the fast engine supports (the supported window is 3.10
-through 3.13 as of this writing; `ppsynth_setup` knows the window and
-says so). If you need to install Python, pick 3.13 under "Looking for a
-specific release" rather than the front-page button.
+On an Apple Silicon Mac, check whether Stata is running under Rosetta if setup reports an Intel Mac. If so, quit Stata, open **Get Info** on the Stata application, clear **Open using Rosetta** if available and restart. On Intel Macs the setup script requests Numba 0.62.1 and NumPy below 2.4 when installing missing packages.
 
-**Obsolete system Pythons.** If `python query` shows a path containing
-`CommandLineTools` (the Xcode system Python, stuck at 3.9) or any Python
-older than 3.10, do not try to install packages into it -- modern numpy,
-scipy, and numba will not run there even when pip claims success. Install
-a current Python from python.org and rebind. Note that the binding cannot
-change mid-session: QUIT Stata completely after installing, reopen, then
-`python search` and `set python_exec ..., permanently`, and restart once
-more before rerunning `ppsynth_setup` (which now detects this case and
-prints these steps).
+## Python
 
-## R and Python users
+[Download and extract the ZIP](https://github.com/angusgrier/PPSYNTH/archive/refs/heads/main.zip). In a terminal, change to the folder containing `ppsynth_core.py` and run the following with the Python interpreter you plan to use. Substitute `python3` for `python` if needed.
 
-The same estimator runs natively in Python -- `import ppsynth_fast` for the
-numba engine the Stata command uses (recommended for placebo suites), or
-`import ppsynth_core` for the pure-NumPy reference -- and in R via
-reticulate. The two engines run one shared block of solver settings and
-return identical results, agreeing bit for bit on the fitted weights, the
-aggregation mass, and the estimated effects, and the Stata wrapper calls that
-same code.
+```sh
+python -m pip install numpy
+python -c "from ppsynth_core import fit_ppsynth; print('Reference engine loaded')"
+```
+
+For faster fits, particularly when running placebo tests, install SciPy and Numba as well:
+
+```sh
+python -m pip install scipy numba
+python -c "from ppsynth_fast import fit_ppsynth; print('Fast engine loaded')"
+```
+
+Keep `ppsynth_fast.py`, `fast_core.py` and `ppsynth_core.py` together. Run Python from that folder or put it on your Python search path. Both engines accept a list of treated outcome vectors, a matching list of donor matrices (periods by donors), and the number of pretreatment periods, `T0`. Use the same donor order and chronological order for every outcome. See `help(fit_ppsynth)` after importing the function.
+
+If a check fails, [open an issue](https://github.com/angusgrier/PPSYNTH/issues) with the error, operating system and software versions. For Stata, include the output of `python query` and `ppsynth_setup`.
