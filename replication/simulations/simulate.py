@@ -125,7 +125,7 @@ def one_rep(seed, c, grid, N=20, T0=15, T1=8, K=4, sigma=0.5, rho=None, holdout=
 
 
 def designs():
-    """Yield each cell's label, parameters, and original first random seed."""
+    """Use the same starting seed for the 10 and 17 point grids."""
     short = [0, .5, 1, 2.5]
     full = [0, .15, .3, .5, .75, 1, 1.5, 2.5]
     for t in [15, 8, 5, 30]:
@@ -143,10 +143,8 @@ def designs():
                     seed = 4050000
             else:
                 seed, prefix = 2e6 + base, ""
-            # The archived high-noise runs used different seeds in six cells.
-            seed17 = 3600000 + 1e4*c + 3e5*rho if sigma > .5 else seed
             yield (f"pq_{prefix}rho{rho:.1f}_T15_c{c:.2f}",
-                   15, k, rho, sigma, c, int(seed), int(seed17))
+                   15, k, rho, sigma, c, int(seed), int(seed))
 
 
 def summarize(design, source, refined):
@@ -176,10 +174,12 @@ def summarize(design, source, refined):
 def run_one(task):
     design, reps = task
     label, t, k, rho, sigma, c, seed, seed17 = design
-    def run(grid, start):
-        return [one_rep(start+i, c, grid, T0=t, K=k, rho=rho, sigma=sigma)
+    if seed != seed17:
+        raise ValueError(f"Both grids must use the same draws for {label}.")
+    def run(grid):
+        return [one_rep(seed+i, c, grid, T0=t, K=k, rho=rho, sigma=sigma)
                 for i in range(reps)]
-    return summarize(design, run(DEFAULT, seed), run(REFINED, seed17))
+    return summarize(design, run(DEFAULT), run(REFINED))
 
 
 def write_results(path, results):
@@ -199,7 +199,8 @@ if __name__ == "__main__":
     parser.add_argument("--workers", type=int, default=1)
     parser.add_argument("--reps", type=int, default=1000)
     parser.add_argument("--cell", choices=[d[0] for d in designs()])
-    parser.add_argument("--paired", action="store_true", help="Use identical seeds for both grids in every design.")
+    # Accept older command lines; both grids now always use the same draws.
+    parser.add_argument("--paired", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--out", type=Path, default=HERE / "rerun.csv")
     opts = parser.parse_args()
     if opts.reps < 1 or opts.workers < 1:
@@ -207,7 +208,5 @@ if __name__ == "__main__":
     if opts.out.resolve() == HERE / "designs.csv":
         parser.error("Keep designs.csv as the reference. Choose another file.")
     tasks = [(d, opts.reps) for d in designs() if not opts.cell or opts.cell == d[0]]
-    if opts.paired:
-        tasks = [(d[:-1] + (d[-2],), n) for d, n in tasks]
     with multiprocessing.get_context("spawn").Pool(opts.workers) as pool:
         write_results(opts.out, pool.imap(run_one, tasks))

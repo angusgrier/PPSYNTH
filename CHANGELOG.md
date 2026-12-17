@@ -3,6 +3,7 @@
 ## December 2026 — documentation and replication
 
 - Added the December working paper, a [replication guide](replication/README.md), and data, code and reference results for the theory, simulations and applications.
+- Reran the 17 point grid in six high noise designs using the same draws as the 10 point grid. Appendix E.1 and Figure E.1 now compare identical draws in all 48 designs. The largest absolute change in RMSE is 0.40%. Table 1 is unchanged.
 - Linked the [R package on CRAN](https://CRAN.R-project.org/package=ppsynth) and added examples for R, Stata and Python.
 - Matched the German placebo example to the 1990–96 window in Table 2. The complete data still run through 2004.
 - Updated the citation, Stata help and quick start. The estimator and defaults are unchanged.

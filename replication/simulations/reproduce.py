@@ -16,7 +16,17 @@ def load(path):
         rows = list(csv.DictReader(f))
     if len(rows) != 48 or len({r['cell'] for r in rows}) != 48:
         raise ValueError("Expected all 48 distinct designs. For a short run use --reps rather than --cell.")
-    return {name: np.array([float(r[name]) for r in rows]) for name in rows[0] if name != "cell"}
+    data = {name: np.array([float(r[name]) for r in rows]) for name in rows[0] if name != "cell"}
+    if not np.array_equal(data['seed'], data['seed17']):
+        raise ValueError("Appendix E.1 requires the same starting seed for both grids in each design.")
+    for endpoint in ('separate', 'common'):
+        if not np.allclose(data[endpoint], data[endpoint+'17'], atol=1e-8, rtol=0):
+            raise ValueError(f"With the same draws, {endpoint} weights must give the same RMSE on both grids.")
+    return data
+
+
+def absolute_change(d):
+    return 100 * np.abs(d['averaged17'] / d['averaged'] - 1)
 
 
 def tables(d, out):
@@ -43,10 +53,9 @@ def tables(d, out):
         wins = (d['averaged'+suffix] < d['cv'+suffix]).sum()
         print(f"Grid {suffix or '10'}: vs better endpoint, mean {gap.mean():.3f}%, "
               f"max {gap.max():.3f}%; wins against holdout CV {wins}/48.")
-    change = 100 * np.abs(d['averaged17'] / a - 1)
-    paired = d['seed'] == d['seed17']
-    for label, x in [('All designs', change), ('Same draws', change[paired])]:
-        print(f"{label} (n={len(x)}): median absolute change {np.median(x):.3f}%, max {x.max():.3f}%.")
+    change = absolute_change(d)
+    print(f"Paired grids ({len(change)} designs): median absolute change {np.median(change):.3f}%, "
+          f"max {change.max():.3f}%.")
     print("Averaged index beats concatenation:", (d['index'] < c).sum(), "/ 48")
     for k in [4, 8]:
         mask = (d["K"] == k) & (d['rho'] == 1) & (d['sigma'] == .5) & (d['c'] == 0)
@@ -93,17 +102,21 @@ def figures(d, out):
     fig.savefig(out / 'figure4.png', dpi=200)
     plt.close(fig)
 
-    fig, ax = plt.subplots(figsize=(5, 5), layout='constrained')
-    lo = min(d['averaged'].min(), d['averaged17'].min()) - .01
-    hi = max(d['averaged'].max(), d['averaged17'].max()) + .01
-    ax.plot([lo, hi], [lo, hi], '--', color='gray')
-    paired = d['seed'] == d['seed17']
-    for mask, name in [(paired, 'Same draws'), (~paired, 'Different draws')]:
-        if mask.any():
-            ax.scatter(d['averaged'][mask], d['averaged17'][mask], s=20, label=name)
-    ax.set(aspect='equal', xlabel='RMSE: 10 penalties', ylabel='RMSE: 17 penalties')
-    ax.legend(frameon=False)
-    fig.savefig(out / 'figureE1.png', dpi=200)
+    x, y = d['averaged'], d['averaged17']
+    change = absolute_change(d)
+    fig, ax = plt.subplots(figsize=(6.35, 6.35), layout="constrained")
+    lo, hi = min(x.min(), y.min()) - .01, max(x.max(), y.max()) + .01
+    ax.plot([lo, hi], [lo, hi], ls="--", lw=1, color="#4c7290", zorder=1)
+    ax.scatter(x, y, s=25, facecolors="#1975ac", edgecolors="white", linewidths=.22, zorder=2)
+    ax.set(xlim=(lo, hi), ylim=(lo, hi), aspect="equal",
+           xlabel="RMSE with 10 penalty values", ylabel="RMSE with 17 penalty values")
+    ax.set_title("Grid comparison across 48 simulation designs", pad=10, fontsize=13)
+    ax.text(.035, .967, f"Median absolute change: {np.median(change):.2f}%\n"
+            f"Maximum absolute change: {change.max():.2f}%",
+            transform=ax.transAxes, va="top", linespacing=1.45, fontsize=10.5)
+    ax.spines[["top", "right"]].set_visible(False)
+    ax.tick_params(axis="both", direction="out", length=3, color="#5d5d5d")
+    fig.savefig(out / 'figureE1.png', dpi=350)
     plt.close(fig)
 
 

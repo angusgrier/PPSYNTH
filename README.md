@@ -58,7 +58,7 @@ The [replication guide](replication/README.md) maps the tables and figures to sc
 | Election of the Parti Québécois | 2 | 79.6% |
 | Bolivia under Evo Morales | 4 | 18.8% |
 
-**December draft notes:** [Replication details and corrections](replication/README.md#notes-on-the-december-draft) cover Germany's two reporting windows, different seeds in six grid comparisons, and the population dispersion check.
+**December draft notes:** [Replication details](replication/README.md#notes-on-the-december-draft) cover Germany's two reporting windows, the comparison of the two penalty grids and the population dispersion check.
 
 ## Citation
 

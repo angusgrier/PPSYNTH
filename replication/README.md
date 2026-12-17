@@ -34,7 +34,7 @@ For the numerical proof checks see [Corollaries 1 and 2 and Table C.1](theory/RE
 
 **German reunification.** Table 2 and the placebo ranks in Table E.1 use 1990–96. The German mean gaps in Table E.1 use 1990–2004. The replication reports both means. Using the longer period for the placebo test changes the property rights rank from 2 to 9.
 
-**Appendix E.1.** The 10 and 17 point grids use the same 48 designs. Contrary to the statement that all draws were paired, the original draws match in 42 designs. Six high noise designs used different seeds across grids. The reported maximum difference of 2.63% includes simulation noise. Among the 42 paired designs the largest difference is 0.40%. The [simulation guide](simulations/README.md) explains how to repeat the original comparison or use the same draws in every design. This distinction does not affect Table 1.
+**Appendix E.1.** Both grids use the same 1,000 simulated panels in each of the 48 designs. Increasing the number of penalty values from 10 to 17 changes RMSE by less than half of one percent in every design. The median absolute change is 0.19% and the largest is 0.40%. The [simulation guide](simulations/README.md) explains how to reproduce Figure E.1 and rerun both grids.
 
 **Appendix E.2.** The 4.8% and 5.3% comparisons are for the baseline noise level with identical donor loadings and common factor paths. Over all 48 designs the smallest difference is 4.51%, in a high noise design. The averaged index never has lower RMSE than concatenation.
 
